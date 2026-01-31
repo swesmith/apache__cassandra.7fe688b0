@@ -1,0 +1,119 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one
+ * or more contributor license agreements.  See the NOTICE file
+ * distributed with this work for additional information
+ * regarding copyright ownership.  The ASF licenses this file
+ * to you under the Apache License, Version 2.0 (the
+ * "License"); you may not use this file except in compliance
+ * with the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package accord.local.cfk;
+
+import javax.annotation.Nullable;
+
+import accord.api.Agent;
+import accord.api.RoutingKey;
+import accord.impl.SafeState;
+import accord.local.Command;
+import accord.local.RedundantBefore;
+import accord.local.SafeCommand;
+import accord.local.SafeCommandStore;
+import accord.local.cfk.NotifySink.DefaultNotifySink;
+import accord.primitives.Status;
+import accord.primitives.Status.Durability;
+import accord.primitives.TxnId;
+
+public abstract class SafeCommandsForKey implements SafeState<CommandsForKey>
+{
+    private final RoutingKey key;
+
+    public SafeCommandsForKey(RoutingKey key)
+    {
+        this.key = key;
+    }
+
+    protected abstract void set(CommandsForKey update);
+
+    public RoutingKey key()
+    {
+        return key;
+    }
+
+    public void updateUniqueHlc(SafeCommandStore safeStore, long uniqueHlc)
+    {
+        CommandsForKey prevCfk = current();
+        update(safeStore, null, prevCfk, prevCfk.updateUniqueHlc(uniqueHlc), false);
+    }
+
+    // equivalent to update, but for async callbacks with additional validation around pruning
+    public void callback(SafeCommandStore safeStore, Command nextCommand, boolean forceNotify)
+    {
+        callback(safeStore, nextCommand, DefaultNotifySink.INSTANCE, forceNotify);
+    }
+
+    public void callback(SafeCommandStore safeStore, Command nextCommand, NotifySink notifySink, boolean forceNotify)
+    {
+        CommandsForKey prevCfk = current();
+        update(safeStore, nextCommand, prevCfk, prevCfk.callback(safeStore, nextCommand), notifySink, forceNotify);
+    }
+
+    private void update(SafeCommandStore safeStore, @Nullable Command command, CommandsForKey prevCfk, CommandsForKeyUpdate updateCfk, boolean forceNotify)
+    {
+        update(safeStore, command, prevCfk, updateCfk, DefaultNotifySink.INSTANCE, forceNotify);
+    }
+
+    private void update(SafeCommandStore safeStore, @Nullable Command command, CommandsForKey prevCfk, CommandsForKeyUpdate updateCfk, NotifySink notifySink, boolean forceNotify)
+    {
+        if (updateCfk == prevCfk && !forceNotify)
+            return;
+
+        CommandsForKey nextCfk = updateCfk.cfk();
+        if (nextCfk != prevCfk)
+        {
+            if (command != null && command.hasBeen(Status.Applied))
+            {
+                Agent agent = safeStore.agent();
+                nextCfk = nextCfk.maybePrune(agent.cfkPruneInterval(), agent.cfkHlcPruneDelta());
+            }
+            set(nextCfk);
+        }
+
+        updateCfk.postProcess(safeStore, prevCfk, command, notifySink, forceNotify);
+    }
+
+    public void registerUnmanaged(SafeCommandStore safeStore, SafeCommand unmanaged, UpdateUnmanagedMode mode)
+    {
+        CommandsForKey prevCfk = current();
+        update(safeStore, null, prevCfk, prevCfk.registerUnmanaged(safeStore, unmanaged, mode), false);
+    }
+
+    public void updateRedundantBefore(SafeCommandStore safeStore, RedundantBefore.Bounds redundantBefore)
+    {
+        CommandsForKey prevCfk = current();
+        update(safeStore, null, prevCfk, prevCfk.withBoundsAtLeast(redundantBefore, true), false);
+    }
+
+    public void initialize()
+    {
+        set(new CommandsForKey(key));
+    }
+
+    public void refresh(SafeCommandStore safeStore)
+    {
+        updateRedundantBefore(safeStore, safeStore.redundantBefore().get(key));
+    }
+
+    public void setDurable(TxnId txnId, Durability durability)
+    {
+        set(current().setDurable(txnId, durability));
+    }
+}
