@@ -551,8 +551,7 @@ public class CompressionMetadata extends WrappedSharedCloseable
             if (offsets.size() != count * 8L)
             {
                 SafeMemory tmp = offsets;
-                offsets = offsets.copy(count * 8L);
-                tmp.free();
+                        tmp.free();
             }
 
             // flush the data to disk
