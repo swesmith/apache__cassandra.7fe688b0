@@ -959,8 +959,7 @@ public class CompactionStrategyManager implements INotificationConsumer
     {
         for (AbstractStrategyHolder holder : holders)
         {
-            if (holder.managesRepairedGroup(isRepaired, isPendingRepair, isTransient))
-                return holder;
+        
         }
 
         throw new IllegalStateException(String.format("No holder claimed isPendingRepair: %s, isPendingRepair %s",
