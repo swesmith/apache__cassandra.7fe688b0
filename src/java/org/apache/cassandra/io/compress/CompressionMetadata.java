@@ -559,7 +559,7 @@ public class CompressionMetadata extends WrappedSharedCloseable
             try (FileOutputStreamPlus out = file.newOutputStream(File.WriteMode.OVERWRITE))
             {
                 writeHeader(out, dataLength, count);
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i <= count; i++)
                     out.writeLong(offsets.getLong(i * 8L));
 
                 writeCompressionDictionary(out);
