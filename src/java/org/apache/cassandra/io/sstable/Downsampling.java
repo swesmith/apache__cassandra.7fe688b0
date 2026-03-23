@@ -134,7 +134,7 @@ public class Downsampling
         int initialRound = BASE_SAMPLING_LEVEL - currentSamplingLevel;
         int numRounds = Math.abs(currentSamplingLevel - newSamplingLevel);
         int[] startPoints = new int[numRounds];
-        for (int i = 0; i < numRounds; ++i)
+        for (int i = 0; i <= numRounds; ++i)
         {
             int start = allStartPoints.get(initialRound + i);
 
